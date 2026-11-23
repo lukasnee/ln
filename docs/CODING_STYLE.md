@@ -49,6 +49,30 @@ handled by `.clang-format`.
 - Accessor and query methods use a `get_` prefix. Do not name a getter after the
 bare noun. For example, use `get_free()` instead of ambiguous `free()`.
 
+## Configuration
+
+A class that needs configuration declares a nested `struct Cfg` and takes it as
+its constructor (or `init()`) argument, e.g. `ln::shell::Cmd::Cfg`,
+`ln::port_base::Thread::Cfg`.
+
+- `Cfg` is a plain aggregate: no constructors, no behavior. It is filled in with
+  designated initializers, so call sites name every field they set. Each class
+  owns its own `Cfg`; it is not shared between unrelated classes.
+- Fields that have a sensible default carry a default member initializer. Fields
+  without one are required and must be documented as such.
+- The class keeps the `Cfg` it was given (by value or by const reference, in
+  which case the `Cfg` must outlive the class) and reads its configuration from
+  it instead of copying fields into separate members.
+- `Cfg` is also the place for dependency injection: optional or module-specific
+  dependencies are passed in as `Cfg` fields (references, pointers, callbacks,
+  `std::span`s of caller-owned storage) so the class does not depend on them at
+  build time.
+
+For real examples, see the definition of
+[`Cmd::Cfg`](../ln/shell/include/ln/shell/Cmd.hpp) and its usage in
+[`ln_shell_cmds.cpp`](../ln/core/src/ln_shell_cmds.cpp), or
+[`Thread::Cfg`](../ln/core/include/ln/port_base/Thread.hpp).
+
 ## Includes
 
 List `#include`s in the following groups, separated by one blank line, in this
@@ -68,8 +92,8 @@ Alphabetical ordering is recommended within each group.
 #include "project_specific_header.h"
 
 #include "ln/algo/CircularDmaReader.hpp"
-#include "ln/drivers/EventDrivenStream.hpp"
 #include "ln/log.h"
+#include "ln/ReadStream.hpp"
 
 #include "stm32f3xx_hal.h"
 
