@@ -11,7 +11,7 @@
 
 namespace ln {
 
-namespace interfaces {
+namespace port_base {
 
 template <typename T> class Queue {
 public:
@@ -57,9 +57,9 @@ protected:
         const std::chrono::milliseconds &timeout) = 0;
 };
 
-} // namespace interfaces
+} // namespace port_base
 
-// Port specific implementation of interfaces::Queue with static storage for N
+// Port specific implementation of port_base::Queue with static storage for N
 // items.
 template <typename T, std::size_t N> class Queue;
 

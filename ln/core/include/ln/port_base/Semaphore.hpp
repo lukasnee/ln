@@ -10,7 +10,7 @@
 
 namespace ln {
 
-namespace interfaces {
+namespace port_base {
 
 class BinarySemaphore {
 public:
@@ -61,9 +61,9 @@ protected:
     virtual std::tuple<bool, bool> ll_take_from_isr() = 0;
 };
 
-} // namespace interfaces
+} // namespace port_base
 
 class BinarySemaphore; // Port specific implementation of
-                       // interfaces::BinarySemaphore
+                       // port_base::BinarySemaphore
 
 } // namespace ln

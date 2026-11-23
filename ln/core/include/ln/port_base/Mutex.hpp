@@ -7,7 +7,7 @@
 
 namespace ln {
 
-namespace interfaces {
+namespace port_base {
 
 class Mutex {
 public:
@@ -38,22 +38,22 @@ protected:
     virtual bool ll_unlock() = 0;
 };
 
-} // namespace interfaces
+} // namespace port_base
 
-class Mutex; // Port specific implementation of interfaces::Mutex
+class Mutex; // Port specific implementation of port_base::Mutex
 
-class RecursiveMutex; // Port specific implementation of interfaces::Mutex
+class RecursiveMutex; // Port specific implementation of port_base::Mutex
 
 class LockGuard {
 public:
-    explicit LockGuard(interfaces::Mutex &mutex) : mutex(mutex) {
+    explicit LockGuard(port_base::Mutex &mutex) : mutex(mutex) {
         this->mutex.lock();
     }
 
     ~LockGuard() { this->mutex.unlock(); }
 
 private:
-    interfaces::Mutex &mutex;
+    port_base::Mutex &mutex;
 };
 
 } // namespace ln

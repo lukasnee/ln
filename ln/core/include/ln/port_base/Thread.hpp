@@ -9,7 +9,7 @@
 
 namespace ln {
 
-namespace interfaces {
+namespace port_base {
 
 class Thread {
 public:
@@ -45,8 +45,8 @@ protected:
     const Cfg &cfg;
 };
 
-} // namespace interfaces
+} // namespace port_base
 
-class Thread; // Port specific implementation of interfaces::Thread
+class Thread; // Port specific implementation of port_base::Thread
 
 } // namespace ln

@@ -3,16 +3,16 @@
 
 #pragma once
 
-#include "ln/interfaces/Thread.hpp"
+#include "ln/port_base/Thread.hpp"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
 namespace ln {
 
-class Thread : public interfaces::Thread {
+class Thread : public port_base::Thread {
 public:
-    explicit Thread(const Cfg &cfg) : interfaces::Thread(cfg) {
+    explicit Thread(const Cfg &cfg) : port_base::Thread(cfg) {
         if (cfg.start_on_creation) {
             this->start();
         }
