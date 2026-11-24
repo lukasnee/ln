@@ -4,6 +4,8 @@
 #pragma once
 
 #include "ln/ln.h"
+#include "ln/ReadStream.hpp"
+#include "ln/WriteStream.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -12,7 +14,9 @@
 namespace ln {
 
 /**
- * @brief Simple RAII wrapper class around standard C FILE*.
+ * @brief Shared-ownership RAII handle to a C FILE* backed by a standard
+ * stream, filesystem file, memory buffer or ln stream. Copies share one FILE*,
+ * which is closed when the last copy is destroyed.
  */
 class File {
 public:
@@ -21,45 +25,33 @@ public:
     /**
      * @brief Construct for standard files: stdin, stdout, stderr.
      */
-    explicit File(FILE *file) : file{file, file_deleter} {
-        if (!file) {
-            LN_PANIC();
-        }
-        if (file != stdout && file != stdin && file != stderr) {
-            LN_PANIC();
-        }
-    }
+    explicit File(FILE *file);
 
     /**
      * @brief Construct for regular files on filesystem.
      */
-    explicit File(const char *path, const char *mode)
-        : file{fopen(path, mode), file_deleter} {
-        if (!this->file) {
-            LN_PANIC();
-        }
-    }
+    explicit File(const char *path, const char *mode);
 
     /**
      * @brief Construct for memory files.
      */
-    explicit File(std::span<char> mem_data, const char *mode)
-        : file{fmemopen(mem_data.data(), mem_data.size(), mode), file_deleter} {
-        if (!this->file) {
-            LN_PANIC();
-        }
-    }
+    explicit File(std::span<char> mem_data, const char *mode);
 
-    FILE *c_file() { return this->file.get(); }
+    /**
+     * @brief Construct for streams. The streams must outlive all copies of this
+     * File.
+     *
+     * @param read_stream nullptr for a write-only file.
+     * @param write_stream nullptr for a read-only file.
+     */
+    explicit File(ReadStream *read_stream, WriteStream *write_stream);
 
-    ~File() = default;
+    FILE *c_file();
+
+    ~File();
 
 private:
-    static void file_deleter(FILE *f) {
-        if (f && f != stdin && f != stdout && f != stderr) {
-            fclose(f); // NOLINT
-        }
-    }
+    static void file_deleter(FILE *f);
 
     std::shared_ptr<FILE> file;
 };

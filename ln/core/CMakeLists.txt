@@ -3,7 +3,7 @@ target_link_libraries(ln_core PUBLIC ln::port::${LN_PORT} fmt::fmt)
 if(LN_LOGGER)
   target_link_libraries(ln_core PUBLIC ln::logger)
 endif()
-target_sources(ln_core PRIVATE src/ln.cpp)
+target_sources(ln_core PRIVATE src/File.cpp src/ln.cpp)
 target_include_directories(ln_core PUBLIC include)
 
 ln_add_library(ln_core_shell_cmds ALIAS ln::core::shell_cmds INTERFACE)
