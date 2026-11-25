@@ -40,6 +40,20 @@ static_assert(LN_PROF_MSG_MAX_SIZE <= 255, "message size field is 8 bits");
 #include <bitset>
 #include <cstdint>
 
+namespace {
+// Masks interrupts for the scope, restores the previous mask (nests, ISR safe).
+class IrqLock {
+public:
+    IrqLock() : primask(__get_PRIMASK()) { __disable_irq(); }
+    ~IrqLock() { __set_PRIMASK(primask); }
+    IrqLock(const IrqLock &) = delete;
+    IrqLock &operator=(const IrqLock &) = delete;
+
+private:
+    uint32_t primask;
+};
+} // namespace
+
 #ifdef LN_PROF_STATS
 #include "ln/shell/CLI.hpp"
 #endif
@@ -128,13 +142,11 @@ static struct {
 static uint32_t stats_begin_cycles = 0;
 
 static void ln_prof_stats_reset() {
-    const uint32_t old_primask = __get_PRIMASK();
-    __disable_irq();
+    IrqLock lock;
     stats = {};
     stats.event_cycles_min = UINT32_MAX;
     stats.fifo_stall_cycles_min = UINT32_MAX;
     stats_begin_cycles = DWT->CYCCNT;
-    __set_PRIMASK(old_primask);
 }
 #endif
 
@@ -274,12 +286,10 @@ bool LN_PROF_ATTR ln_prof_start(ln_prof_config_t config) {
         ITM->TER &= ~ItmPort::_MASK; // undo
         return false;
     }
-    const uint32_t old_primask = __get_PRIMASK();
-    __disable_irq();
+    IrqLock lock;
     started = true;
     ln_prof_thread_switched_in(); // tell the host about the current thread
                                   // context
-    __set_PRIMASK(old_primask);
     return true;
 }
 
@@ -502,11 +512,13 @@ The measurement itself adds some time per event.
         if (!ctx.args.empty()) {
             return Err::badArg;
         }
-        const uint32_t old_primask = __get_PRIMASK();
-        __disable_irq();
-        const auto s = stats;
-        const uint32_t elapsed = DWT->CYCCNT - stats_begin_cycles;
-        __set_PRIMASK(old_primask);
+        decltype(stats) s;
+        uint32_t elapsed;
+        {
+            IrqLock lock;
+            s = stats;
+            elapsed = DWT->CYCCNT - stats_begin_cycles;
+        }
         ctx.cli.print("events:            {}\n", s.events);
         ctx.cli.print("time/event min:    {:.2f} us\n",
                       cycles_to_us(s.events ? s.event_cycles_min : 0));
