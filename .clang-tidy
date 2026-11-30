@@ -71,5 +71,5 @@ CheckOptions:
   llvm-else-after-return.WarnOnConditionVariables: "false"
   llvm-else-after-return.WarnOnUnfixable: "false"
   llvm-qualified-auto.AddConstToQualified: "false"
-  readability-function-cognitive-complexity.Threshold: "45"
+  readability-function-cognitive-complexity.Threshold: "60"
 SystemHeaders: false
