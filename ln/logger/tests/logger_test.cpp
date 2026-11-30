@@ -8,6 +8,8 @@
 #include <array>
 #include <string>
 
+LN_LOG_MODULE(test, ln::logger::Level::notset);
+
 TEST_CASE("Logger: Log levels", "[logger]") {
 
     constexpr size_t logger_out_buf_size = 512;
@@ -28,8 +30,6 @@ TEST_CASE("Logger: Log levels", "[logger]") {
     logger_config.print_header_enabled = false;
     logger_config.log_level = ln::logger::Level::debug;
     ln::logger::get_instance().set_config(logger_config);
-
-    LN_LOG_MODULE(test, ln::logger::Level::notset);
 
     LN_LOG_DBG("This is a debug message {}, {}", 42.37, "hello");
     LN_LOG_INF("Info with swapped args: {} then {}", "zero", "one");
