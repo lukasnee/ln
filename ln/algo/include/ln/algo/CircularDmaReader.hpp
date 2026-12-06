@@ -6,24 +6,41 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 
 namespace ln::algo {
 
 /**
- * @brief Single consumer view of a ring buffer that is filled by circular DMA
- * (e.g. UART RX). The producer exposes only its write index (head).
+ * @brief DMA remaining-counter interface.
  *
- * @note Lock-free. Producer side (producer_*) is for one producer context, the
- * rest for one reader thread. The caller must serialize producer calls (e.g.
- * same IRQ priority, or producer_reset only while the producer is stopped).
- * Unread data is dropped when the producer laps the reader.
+ * @note get_remaining() may be called concurrently from producer, reader,
+ * and ISR contexts. It must have no side effects and return a value in
+ * [0, buffer size], where the buffer size is passed to init().
  */
-class CircularDmaReader {
+template <typename T>
+concept CircularDmaReaderCounter = requires(const T &counter) {
+    { counter.get_remaining() } -> std::same_as<std::size_t>;
+};
+
+/**
+ * @brief Single consumer view of a ring buffer that is filled by circular DMA
+ * (e.g. UART RX). The Counter exposes the DMA remaining transfer count.
+ *
+ * @note Lock-free. Producer side (producer_*()) is for one producer context,
+ * the rest for one reader thread. Producer side methods are for one serialized
+ * producer context (such as one ISR priority), while reset requires the DMA
+ * producer to be stopped. Unread data is dropped when the producer laps the
+ * reader.
+ */
+template <CircularDmaReaderCounter Counter> class CircularDmaReader {
 public:
+    explicit CircularDmaReader(Counter counter) : counter{counter} {}
+
     struct Stats {
         /** Times the reader fell a full buffer behind. Consecutive events
          * without the reader catching up count as one. */
@@ -36,17 +53,18 @@ public:
      * @brief Initialize the circular DMA reader with the given buffer. Ensure
      * this runs before any producer or reader operations.
      *
-     * @param buffer Size must be a power of two. Must stay valid while in use.
+     * @param buf A view into the DMA buffer. Size must be a power of two. Must
+     * stay valid while in use.
      * @return false if already initialized or the size is invalid.
      */
-    bool init(std::span<std::uint8_t> buffer) {
+    bool init(std::span<std::uint8_t> buf) {
         if (this->is_initialized()) {
             return false;
         }
-        if (!std::has_single_bit(buffer.size())) {
+        if (!std::has_single_bit(buf.size())) {
             return false;
         }
-        this->buf = buffer;
+        this->buf = buf;
         return true;
     }
 
@@ -55,8 +73,8 @@ public:
     std::span<std::uint8_t> get_buf() const { return this->buf; }
 
     Stats get_stats() const {
-        return {.overruns = this->overruns.load(),
-                .resets = this->resets.load()};
+        return {.overruns = this->stats_overruns.load(),
+                .resets = this->stats_resets.load()};
     }
 
     /**
@@ -64,7 +82,8 @@ public:
      * buffer size of bytes may arrive between two calls, else the lap is
      * missed and an overrun goes undetected.
      */
-    void producer_update_head(std::size_t head) {
+    void producer_update_head() {
+        const std::size_t head = this->get_head();
         const auto produced_now = static_cast<std::uint32_t>(
             this->produced.load() +
             ((head - this->last_head) & this->get_mask()));
@@ -74,7 +93,7 @@ public:
                               RESYNC_COUNTER_MASK) >= this->buf.size();
         if (overrun) {
             if (!this->in_overrun) {
-                this->overruns.fetch_add(1);
+                this->stats_overruns.fetch_add(1);
             }
             this->request_resync(produced_now);
         }
@@ -91,39 +110,50 @@ public:
         this->produced.store(aligned);
         this->last_head = 0;
         this->in_overrun = false;
-        this->resets.fetch_add(1);
+        this->stats_resets.fetch_add(1);
         this->request_resync(aligned);
     }
 
-    /**
-     * @param head Current producer write index.
-     */
-    std::size_t get_available(std::size_t head) {
-        this->resync_if_requested();
-        return (head - this->consumed.load()) & this->get_mask();
+    std::size_t get_available() {
+        while (true) {
+            this->resync_if_requested();
+            const std::size_t head = this->get_head();
+            const std::uint32_t consumed = this->consumed.load();
+            if ((this->resync.load() & RESYNC_PENDING_BIT) == 0) {
+                return (head - consumed) & this->get_mask();
+            }
+        }
     }
 
     /**
-     * @brief Non-blocking read of up to max bytes.
+     * @brief Non-blocking read of up to out.size() bytes.
      *
-     * @param head Current producer write index.
+     * @note If the producer laps the reader during the copy, the copied bytes
+     * may be corrupt. This is only detected as an overrun at the next producer
+     * event.
+     *
      * @return number of bytes copied.
      */
-    std::size_t read(std::size_t head, std::uint8_t *data, std::size_t max) {
-        const std::size_t n = std::min(this->get_available(head), max);
+    std::size_t read(std::span<std::uint8_t> out) {
+        const std::size_t n = std::min(this->get_available(), out.size());
         if (n == 0) {
             return 0;
         }
         const std::size_t tail = this->consumed.load() & this->get_mask();
         const std::size_t first = std::min(n, this->buf.size() - tail);
-        std::memcpy(data, &this->buf[tail], first);
-        std::memcpy(data + first, this->buf.data(), n - first);
+        std::memcpy(out.data(), &this->buf[tail], first);
+        std::memcpy(out.data() + first, this->buf.data(), n - first);
         this->consumed.fetch_add(static_cast<std::uint32_t>(n));
         return n;
     }
 
 private:
     std::size_t get_mask() const { return this->buf.size() - 1; }
+
+    std::size_t get_head() const {
+        return (this->buf.size() - this->counter.get_remaining()) &
+               this->get_mask();
+    }
 
     void request_resync(std::uint32_t drop_to) {
         this->resync.store(RESYNC_PENDING_BIT |
@@ -137,21 +167,25 @@ private:
         }
     }
 
-    static constexpr std::uint32_t RESYNC_PENDING_BIT = 0x80000000;
-    static constexpr std::uint32_t RESYNC_COUNTER_MASK = 0x7FFFFFFF;
-
+    Counter counter;
     std::span<std::uint8_t> buf;
-    // Free-running byte counters: index = counter & mask. produced is advanced
-    // only by the producer events, consumed only by the reader.
+
+    std::atomic<std::uint32_t> stats_overruns{0};
+    std::atomic<std::uint32_t> stats_resets{0};
+
+    // Free-running byte counters: index = counter & mask. A resync clears bit
+    // 31 of consumed, so compare the two modulo 2^31.
     std::atomic<std::uint32_t> produced{0};
     std::atomic<std::uint32_t> consumed{0};
+
+    static constexpr std::uint32_t RESYNC_PENDING_BIT = 0x80000000;
+    static constexpr std::uint32_t RESYNC_COUNTER_MASK = 0x7FFFFFFF;
     // Pending request: RESYNC_PENDING_BIT | target. The reader takes it once
     // and jumps consumed to the target, so data produced later is kept.
     std::atomic<std::uint32_t> resync{0};
+
     std::size_t last_head = 0; // producer side only
     bool in_overrun = false;   // producer side only
-    std::atomic<std::uint32_t> overruns{0};
-    std::atomic<std::uint32_t> resets{0};
 };
 
 } // namespace ln::algo
